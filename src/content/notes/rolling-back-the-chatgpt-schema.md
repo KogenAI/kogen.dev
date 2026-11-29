@@ -13,6 +13,14 @@ I’d tried that already, but some of my existing conversations wouldn’t open 
 
 [![ChatGPT desktop showing “Failed to resume chat” and “missing field `action`”.](/notes/getting-my-chats-back/chat-resume-error.png)](/notes/getting-my-chats-back/chat-resume-error.png)
 
+## Finding an older version
+
+You can find older ChatGPT version numbers in the [Homebrew package history](https://github.com/Homebrew/homebrew-cask/commits/main/Casks/c/chatgpt.rb). OpenAI hosts the downloads at URLs in this format:
+
+`https://persistent.oaistatic.com/codex-app-prod/ChatGPT-darwin-ARCH-VERSION.zip`
+
+Replace `ARCH` with `arm64` for Apple silicon or `x64` for Intel, and `VERSION` with the version you want. For example, I downloaded version 26.1111.71025 from https://persistent.oaistatic.com/codex-app-prod/ChatGPT-darwin-arm64-26.1111.71025.zip, extracted it, and ran the older app.
+
 ## What changed
 
 I was going from ChatGPT desktop **26.1120.50957** back to **26.1111.71025**. We compared the schemas bundled with both: the newer saved message had display metadata without the `action` field the old version required.
