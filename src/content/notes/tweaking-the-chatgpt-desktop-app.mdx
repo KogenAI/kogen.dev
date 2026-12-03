@@ -1,0 +1,84 @@
+---
+title: "Tweaking the ChatGPT desktop app"
+summary: "I changed the ChatGPT desktop app to fit my workflow, and kept the recipes so you can adapt it to yours."
+author: "Almir Sarajčić"
+status: "published"
+publishedAt: "2026-12-03"
+---
+import Tweet from 'astro-tweet';
+
+I use the ChatGPT desktop app all day. When something gets in the way, I want to be able to change it.
+
+I started with a Section button. Then I kept going: multi-select, shortcuts, a cleaner sidebar and buttons for the way I organize projects and conversations. These are my choices. Yours will be different.
+
+## Project bases and focused work
+
+I organize my work in projects, with a prepared base for each project and separate bases for recurring workflows. I explained why in [Why I fork my ChatGPT conversations](/notes/2026-10-30/why-i-fork-my-chatgpt-conversations/). Now the sidebar can open those bases and fork the right one when I need it.
+
+In the signed demo, we opened the Juniper Coffee project base, then chose **Fork → Prepare Website feature base**. That created a child from the completed project setup and filled in an unsent workflow setup prompt. Once the workflow base was ready, its own Fork menu opened a task draft with the starter still unsent. These were separate runs with disposable local fixtures, not a task that had already been sent.
+
+The project starter follows the setup sources named in the project’s root README. I explain how I organize projects and prepare context in lesson 2 of [Vibe Coding for Adults](https://vibecodingforadults.com/). The buttons make that workflow quicker to reach.
+
+The earlier Sidebar fixture showed the same preparation step:
+
+![The project base Fork menu with Prepare Feature base](/notes/chatgpt-desktop-tweaks/project-fork-menu.png)
+
+![The resulting fork with its Feature setup prompt still unsent](/notes/chatgpt-desktop-tweaks/workflow-setup-draft.png)
+
+## Moving chats around
+
+I move chats between sections throughout the day. In the ChatGPT desktop app, that meant opening a menu and finding Section before I could choose where the chat should go. I wanted the Section picker right there on the row.
+
+I had already been [fixing Local Work and Section actions](/notes/2026-11-26/fine-i-ll-fix-chatgpt-myself/) in a patched copy of the app. Going back to an older version had its own problem: it couldn't read some conversations saved by the newer one. I [wrote about the schema rollback](/notes/2026-11-27/rolling-back-the-chatgpt-schema/) separately.
+
+This time I wanted a tweak. Put the Section button next to the chat's ellipsis, open the app's existing picker, and move the chat with two clicks. Clicking the checked section should remove it from that section. Archive could stay in the ellipsis menu. It is a tiny change. I've got a long list.
+
+I shared a teaser of that first change:
+
+<Tweet id="2126412242950439299" />
+
+![The Section list icon on a demo chat row, beside the three-dot menu](/notes/chatgpt-desktop-tweaks/sidebar-hover.png)
+
+![The Section picker showing Focus, In progress, Parked and New section](/notes/chatgpt-desktop-tweaks/sidebar-section-menu.png)
+
+The first version wasn’t quite what I wanted. It had a plus icon and left Archive on the row. I wanted the same list icon the app already used for Section, with Archive inside More. We changed it, tested the menu in Focus and Recents, and moved a disposable chat to another section and back. That gave me a fast way to file one chat.
+
+Then I wanted to work with several at once. We added Cmd-click selection and a smaller right-click menu for moving chats together or copying their links. In the recording below, an agent selects two disposable chats and moves them to In progress.
+
+![Two selected demo chats move together from Focus to In progress using the Section menu](/notes/chatgpt-desktop-tweaks/batch-move.gif)
+
+I kept going. I wanted keyboard navigation through my sections and a way to stop opening Your dot accidentally. I also wanted the `@` picker to show only local chats and installed plugins. It had been showing cloud chats too, and it was slow. I moved the destinations I use onto the rail. Each time, we tried the change, looked at what happened and adjusted it. The [recipes](https://github.com/almirsarajcic/harness-tweaks/blob/main/tweaks/chatgpt-desktop/README.md) list the controls and their current test results.
+
+The project-base workflow needed its own iteration. I expected the project base’s Fork menu to prepare a workflow base with a prompt ready to review and send. Once that base was ready, I wanted its own Fork menu to start a task. We adjusted the menu to follow that sequence.
+
+## Testing the changes
+
+I don’t want to test every change by hand. I want the agent making the change to check it too. We used standalone CuaDriver so Codex could move the pointer, open menus and test the app. It could try a change on disposable chats, check the result and restore their original sections.
+
+We also tested the changed code against an offline copy of the app archive before running it in a separate signed app and profile. That kept the experiments away from my everyday chats. My first launch with the new setup backed up my profile.
+
+For a later round of testing, Codex’s Computer Use refused the ChatGPT window and Codex wouldn’t use the separate CuaDriver route. So I pointed Claude to CuaDriver. It operated the signed demo, checked the result after each action and used fictional projects and chats.
+
+The [recipe](https://github.com/almirsarajcic/harness-tweaks/blob/main/tweaks/chatgpt-desktop/README.md#shared-signed-runtime-workflow) has the build and testing steps.
+
+## How is this possible?
+
+The ChatGPT desktop app isn’t open-source, so you might think its interface is off limits. But the app is built with Electron, and its packaged code can be inspected and changed. After I showed the Section button, Dmytro asked whether the app would still launch or whether the bundle needed to be re-signed.
+
+<Tweet id="2126418170907160650" />
+
+At first, we changed the packaged app and re-signed a copy. The button worked, but App Tools stopped connecting because the copy no longer had OpenAI’s signing identity. The agent built Local Chat Relay so my local chats could still communicate while we worked on a better solution. We then loaded the sidebar changes into the running app through Electron’s debugger, leaving the signed bundle intact. The tweaks worked, and App Tools could discover its tools and send a message again.
+
+I use two `.command` launchers: one opens the stock interface and the other opens my tweaked app. The tweaked launcher starts the older signed desktop with the newer signed Codex backend, then applies the changes. I keep its Terminal window open while I use the app.
+
+![Finder showing the stock and tweaked ChatGPT launchers alongside the demo folder](/notes/chatgpt-desktop-tweaks/chatgpt-launchers.png)
+
+![Terminal showing the tweaked launcher running and verifying the app signature](/notes/chatgpt-desktop-tweaks/chatgpt-launcher-terminal.png)
+
+## Keeping the fixes
+
+I started [harness-tweaks](https://github.com/almirsarajcic/harness-tweaks) because I expect to keep fixing things. An update can move the code around, so a regular patch may not apply. Instead, I keep recipes that tell an agent what to look for, what to change and how to test it. I wrote about that idea in [Rolling back the ChatGPT schema](/notes/2026-11-27/rolling-back-the-chatgpt-schema/).
+
+The [desktop UI recipes](https://github.com/almirsarajcic/harness-tweaks/blob/main/tweaks/chatgpt-desktop/README.md) document the changes I made for build 28661. They can help an agent investigate a different version, but the changes still need to be checked against that version.
+
+You don’t have to use my sidebar. Tell your agent what gets in your way and how you want it to work.
