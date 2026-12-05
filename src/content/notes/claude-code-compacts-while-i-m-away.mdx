@@ -1,0 +1,78 @@
+---
+title: "Claude Code compacts while I'm away"
+summary: "How idle compaction uses the prompt cache before it expires."
+author: "Almir Sarajčić"
+status: "published"
+publishedAt: "2026-12-05"
+---
+import Tweet from 'astro-tweet';
+
+Yesterday I was playing around with Fable 5.2 at medium effort. That's a huge event for me, because I rarely reach out for Fable and Astra. The session I was using wasn't a long-running one, or a loop, but a review that I would come back to later. Since I was using Fable, I wanted to be careful about how much I spent.
+
+When I stepped away, knowing that Claude has a relatively short cache TTL (1 hour), I started thinking I should have compacted the session so that when I came back it wouldn't have to re-read everything. Luckily, Claude Code team already thought about it and when I got back I got surprised it actually compacted on its own, for the exact same reason.
+
+My Fable session was already big: `/context` showed 208.1k tokens in a 400k window.
+
+<img src="/notes/claude-idle-compaction/fable-window.png" alt="Full Claude Code session showing the Fable review, context usage and idle compaction notice" style="border-radius: 12px; box-shadow: 0 18px 36px rgba(0, 0, 0, 0.28); margin: 36px 0;" />
+
+If you squint hard enough, you can see it compacted automatically.
+
+Nah, I got you.
+
+```text
+Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in settings.json
+```
+
+That's especially useful when I leave a large session idle and plan to return to it. I get a shorter conversation without having to remember to run `/compact` first.
+
+## Why before the cache expires?
+
+Prompt caching lets Claude reuse the part of a conversation it has already processed. If I leave long enough for the cache to expire, that history has to be processed again when I return.
+
+Compaction is a model request too. Doing it while the cache is still warm lets it reuse the cached conversation to make a summary. The next turn starts from that shorter context, which needs its own cache. Whether it saves money overall depends on the session and how I use it afterward. If I don't plan to come back to the session, I should probably close it instead of leaving it to compact.
+
+## When it happens
+
+Anthropic calls this idle compaction. It is on by default for qualifying conversations: automatic compaction must be enabled, the conversation must use the one-hour prompt cache, and its context must have reached 200,000 tokens by default. The machine needs to stay awake while the session is idle for about an hour. It applies to interactive terminal sessions and supported local or SSH sessions in the VS Code extension and desktop Code tab.
+
+The one-hour cache isn't the default for every route. Anthropic says a subscription's main conversation uses it within included plan usage. API keys, usage credits and cloud providers default to five minutes unless configured otherwise. See [how Claude Code uses prompt caching](https://code.claude.com/docs/en/prompt-caching#cache-lifetime) for the current route and override details.
+
+## Turn it off or change the threshold
+
+In a recent terminal version, open `/config` and change **Idle compaction**. You can also put this in `~/.claude/settings.json` on the machine running the session:
+
+```json
+{
+  "idleCompaction": false
+}
+```
+
+Set it to `true` to enable it again. The setting controls idle compaction; automatic compaction as the context fills has its own setting. The key requires Claude Code 2.1.290 or later, and the `/config` row requires 2.1.302 or later. Project, local or managed settings can override the user setting. For SSH, check the settings on the machine running the session.
+
+You can also change how large a conversation must be before it qualifies. For example, add this under `env` in the settings file:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "150000"
+  }
+}
+```
+
+The default is 200,000 and the lowest accepted threshold is 100,000. Anthropic documents the options and version details in its [settings reference](https://code.claude.com/docs/en/settings-reference#idlecompaction).
+
+## What the summary keeps
+
+It might be important to know when to compact, because that affects model performance as well as cost. After compaction, Claude works from a summary, and that summary can miss details that matter. Project-root instructions and memory are reloaded, and Claude Code can reread recent files, but other details need to survive in the summary or be found again. Anthropic describes [what survives compaction](https://code.claude.com/docs/en/context-window#what-survives-compaction).
+
+If I know a particular decision or detail needs to stay in the conversation, I can still run `/compact` myself with instructions about what to focus on. But for this review, Claude Code already did the housekeeping I’d just thought to do.
+
+Claude Code isn't open source, so I don't know exactly how this was implemented. But if they hadn't done it themselves, I would have looked at using a stop hook with a timer.
+
+## What about Codex?
+
+Codex can compact a conversation manually or as it gets large. I couldn't find documentation that it compacts an idle session just before its cache expires, and there's an [open request for that behavior](https://github.com/openai/codex/issues/40924).
+
+That timing may matter less for signed-in Codex and Work users. [Tibo said](https://x.com/thsottiaux/status/2112712984644784534) their conversation cache is kept without a time limit, so returning after a break doesn't have the same idle-time penalty. I wrote more about cache reuse and prepared conversations in [Why I fork my ChatGPT conversations](https://kogen.dev/notes/2026-10-30/why-i-fork-my-chatgpt-conversations/).
+
+<Tweet id="2112712984644784534" />
