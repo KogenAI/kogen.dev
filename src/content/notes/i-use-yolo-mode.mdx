@@ -1,0 +1,52 @@
+---
+title: "I use YOLO mode"
+summary: "I have been running coding agents with full access for two years. Here is what the Codex and Claude Code settings say."
+author: "Almir Sarajčić"
+status: "published"
+publishedAt: "2026-12-08"
+---
+import Tweet from 'astro-tweet';
+
+A few days ago, someone on Twitter asked about YOLO mode.
+
+<Tweet id="2128174466907930758" />
+
+That got me thinking about how lucky I am, or how good the models have become. For the past two years, I've used some form of YOLO mode, from Cursor to Claude Code and Codex, without any incidents.
+
+<Tweet id="2128389832481313252" />
+
+## Full access in ChatGPT and Codex
+
+In the ChatGPT desktop app, I use **Full access**. It's right there below the composer:
+
+![ChatGPT desktop composer showing Full access selected](/notes/yolo-mode/chatgpt-full-access.png)
+
+![Full access label and warning icon](/notes/yolo-mode/full-access-label.png)
+
+OpenAI describes Full access as `sandbox_mode = "danger-full-access"` with `approval_policy = "never"`. The sandbox stops restricting the agent's filesystem and network access, and Codex doesn't pause for approval. [OpenAI's sandbox documentation](https://learn.chatgpt.com/docs/sandboxing) explains the settings and their scope.
+
+For the Codex CLI:
+
+```sh
+codex --dangerously-bypass-approvals-and-sandbox
+```
+
+It skips confirmation prompts and runs commands without sandboxing. The CLI help says it is intended for an externally sandboxed environment.
+
+## Claude Code's bypass permissions
+
+I couldn't find a fully YOLO mode in the Claude desktop app.
+
+Claude Code has `--dangerously-skip-permissions` and a `bypassPermissions` mode. The latter is the mode in this command from my terminal:
+
+```sh
+CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1 claude --permission-mode bypassPermissions
+```
+
+![Terminal command setting Claude Code's additional bypass variable and permission mode](/notes/yolo-mode/claude-command.png)
+
+Claude Code warns that dangerous `rm` commands can run without a prompt in bypass permissions mode once managed settings and plugin hooks have loaded. It also says Claude in Chrome actions can run without the auto-mode safety check, a permission prompt or the extension's site permissions under those conditions.
+
+![Claude Code startup warnings about the additional bypass setting, dangerous removal commands and Chrome actions](/notes/yolo-mode/claude-warning.png)
+
+[Claude Code permissions](https://code.claude.com/docs/en/permissions) · [Claude in Chrome](https://code.claude.com/docs/en/chrome)
