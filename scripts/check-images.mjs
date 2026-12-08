@@ -45,6 +45,14 @@ for (const collection of ['notes', 'announcements']) {
   }
 }
 
+// Public files the site code reads on every build (social-card.ts, Base.astro).
+const fixedFiles = ['brand/kogen-kit-black.svg', 'brand/kogen-wordmark-black.svg', 'favicon.svg', 'og.png'];
+for (const path of fixedFiles) {
+  if (!existsSync(join(publicDir, path))) {
+    problems.push(`fixed file ${path} is missing from ${publicDir}`);
+  }
+}
+
 if (problems.length > 0) {
   for (const problem of problems) console.log(problem);
   process.exit(1);
