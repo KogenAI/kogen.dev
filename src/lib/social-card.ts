@@ -55,5 +55,5 @@ export async function socialCard({ title, label, date }: { title: string; label:
       <image href="data:image/svg+xml;base64,${kit}" x="818" y="130" width="306" height="316"/>
       <path d="M72 586H1128" stroke="#d8d8d8" stroke-width="2"/>
     </svg>`;
-  return sharp(Buffer.from(svg)).png().toBuffer();
+  return sharp(Buffer.from(svg)).png({ compressionLevel: 1 }).toBuffer();
 }
