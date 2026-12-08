@@ -1,0 +1,80 @@
+// Usage: node scripts/check-content.mjs [content-directory]
+// Mirrors src/content.config.ts: reports invalid article front matter and
+// .md/.mdx files sharing one base name in a collection.
+import { readFileSync, readdirSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
+
+const contentDir = process.argv[2] ?? 'src/content';
+const problems = [];
+
+function contentFiles(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && ['.md', '.mdx'].includes(extname(entry.name)))
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+function frontmatter(text) {
+  const match = text.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const fields = {};
+  if (!match) return fields;
+  for (const line of match[1].split(/\r?\n/)) {
+    const pair = line.match(/^([A-Za-z_][\w-]*)[ \t]*:(.*)$/);
+    if (!pair) continue;
+    let value = pair[2].trim();
+    if (!/^["']/.test(value)) value = value.split(' #', 1)[0].trimEnd();
+    const quoted = value.match(/^(["'])([\s\S]*)\1$/);
+    if (quoted) value = quoted[2];
+    fields[pair[1]] = value;
+  }
+  return fields;
+}
+
+for (const collection of ['notes', 'announcements']) {
+  const dir = join(contentDir, collection);
+  const files = contentFiles(dir);
+  const bySlug = new Map();
+
+  for (const name of files) {
+    const path = join(dir, name);
+    const slug = basename(name, extname(name));
+    bySlug.set(slug, [...(bySlug.get(slug) ?? []), name]);
+
+    const fields = frontmatter(readFileSync(path, 'utf8'));
+    const status = fields.status ?? 'draft';
+    if (status !== 'draft' && status !== 'published') {
+      problems.push(`${path}: status "${status}" must be draft or published`);
+    }
+
+    const published = fields.publishedAt !== undefined ? new Date(fields.publishedAt) : undefined;
+    if (!fields.publishedAt) {
+      if (status === 'published') problems.push(`${path}: published entry has no publishedAt`);
+    }
+    if (fields.publishedAt !== undefined && (fields.publishedAt !== '' || status !== 'published') && Number.isNaN(published.getTime())) {
+      problems.push(`${path}: publishedAt "${fields.publishedAt}" is not a valid date`);
+    }
+
+    if (published && !Number.isNaN(published.getTime()) && fields.updatedAt) {
+      const updated = new Date(fields.updatedAt);
+      if (!Number.isNaN(updated.getTime()) && updated < published) {
+        problems.push(`${path}: updatedAt ${fields.updatedAt} precedes publishedAt ${fields.publishedAt}`);
+      }
+    }
+  }
+
+  for (const [slug, names] of bySlug) {
+    if (names.length > 1) {
+      problems.push(`${join(dir, slug)}: slug "${slug}" in ${collection} is used by both ${names.join(' and ')}`);
+    }
+  }
+}
+
+if (problems.length > 0) {
+  for (const problem of problems) console.log(problem);
+  process.exit(1);
+}
