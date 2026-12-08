@@ -23,11 +23,22 @@ function wrapTitle(title: string, target = 21) {
   return lines.slice(0, 3);
 }
 
-export async function socialCard({ title, label, date }: { title: string; label: string; date?: string }) {
-  const [kit, wordmark] = await Promise.all([
+let brandImages: Promise<{ kit: string; wordmark: string }> | undefined;
+
+function loadBrandImages() {
+  brandImages ??= Promise.all([
     readFile(resolve('public/brand/kogen-kit-black.svg')),
     readFile(resolve('public/brand/kogen-wordmark-black.svg')),
-  ]);
+  ]).then(([kit, wordmark]) => ({ kit: kit.toString('base64'), wordmark: wordmark.toString('base64') }),
+    (error) => {
+      brandImages = undefined;
+      throw error;
+    });
+  return brandImages;
+}
+
+export async function socialCard({ title, label, date }: { title: string; label: string; date?: string }) {
+  const { kit, wordmark } = await loadBrandImages();
   const lines = wrapTitle(title);
   const titleSize = lines.length > 2 ? 58 : 66;
   const titleLines = lines.map((line, index) =>
@@ -37,11 +48,11 @@ export async function socialCard({ title, label, date }: { title: string; label:
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
       <rect width="1200" height="630" fill="#fff"/>
-      <image href="data:image/svg+xml;base64,${wordmark.toString('base64')}" x="72" y="56" width="142" height="49"/>
+      <image href="data:image/svg+xml;base64,${wordmark}" x="72" y="56" width="142" height="49"/>
       <text x="235" y="87" fill="#595959" font-family="Arial, sans-serif" font-size="23" letter-spacing="3">${escapeXml(label.toUpperCase())}</text>
       <text x="72" y="232" fill="#171717" font-family="Arial, sans-serif" font-size="${titleSize}" font-weight="700" letter-spacing="-1.4">${titleLines}</text>
       <text x="72" y="548" fill="#595959" font-family="Arial, sans-serif" font-size="23">${escapeXml(footer)}</text>
-      <image href="data:image/svg+xml;base64,${kit.toString('base64')}" x="818" y="130" width="306" height="316"/>
+      <image href="data:image/svg+xml;base64,${kit}" x="818" y="130" width="306" height="316"/>
       <path d="M72 586H1128" stroke="#d8d8d8" stroke-width="2"/>
     </svg>`;
   return sharp(Buffer.from(svg)).png().toBuffer();
