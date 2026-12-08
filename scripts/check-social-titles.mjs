@@ -28,9 +28,20 @@ function contentFiles(dir) {
 function frontmatterTitle(text) {
   const match = text.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!match) return undefined;
-  const line = match[1].split(/\r?\n/).find((entry) => /^title[ \t]*:/.test(entry));
-  if (line === undefined) return undefined;
-  let value = line.replace(/^title[ \t]*:/, '').trim();
+  const lines = match[1].split(/\r?\n/);
+  const index = lines.findIndex((entry) => /^title[ \t]*:/.test(entry));
+  if (index === -1) return undefined;
+  let value = lines[index].replace(/^title[ \t]*:/, '').trim();
+  if (['>', '>-', '|', '|-'].includes(value)) {
+    const parts = [];
+    for (const line of lines.slice(index + 1)) {
+      if (!line.trim()) continue;
+      if (!/^[ \t]/.test(line)) break;
+      parts.push(line.trim());
+    }
+    return parts.join(' ');
+  }
+  if (!/^["']/.test(value)) value = value.split(' #', 1)[0].trimEnd();
   const quoted = value.match(/^(["'])([\s\S]*)\1$/);
   if (quoted) value = quoted[2];
   return value;
