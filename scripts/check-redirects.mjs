@@ -32,7 +32,8 @@ function slugsIn(collection) {
         .sort();
       for (const name of names) {
         const slug = basename(name, extname(name));
-        if (!slugs.has(slug)) slugs.set(slug, join(dir, name));
+        if (!slugs.has(slug)) slugs.set(slug, []);
+        slugs.get(slug).push(join(dir, name));
       }
     } catch {
       // A missing or unreadable collection cannot contain a verified target.
@@ -43,7 +44,7 @@ function slugsIn(collection) {
 }
 
 // Same front matter pattern as scripts/check-content.mjs; strip trailing comments before quotes.
-function publishedDate(path) {
+function frontmatterValue(path, field) {
   let text;
   try {
     text = readFileSync(path, 'utf8');
@@ -54,14 +55,18 @@ function publishedDate(path) {
   if (!match) return undefined;
   for (const line of match[1].split(/\r?\n/)) {
     const pair = line.match(/^([A-Za-z_][\w-]*)[ \t]*:(.*)$/);
-    if (!pair || pair[1] !== 'publishedAt') continue;
+    if (!pair || pair[1] !== field) continue;
     let value = pair[2].trim();
     value = value.split(' #', 1)[0].trimEnd();
     const quoted = value.match(/^(["'])([\s\S]*)\1$/);
     if (quoted) value = quoted[2];
-    return value === '' ? undefined : value.slice(0, 10);
+    return value === '' ? undefined : value;
   }
   return undefined;
+}
+
+function publishedDate(path) {
+  return frontmatterValue(path, 'publishedAt')?.slice(0, 10);
 }
 
 const keys = new Set(Object.keys(redirects));
@@ -74,8 +79,15 @@ for (const [from, to] of Object.entries(redirects)) {
   if (fromMatch && toMatch && fromMatch[1] !== toMatch[1]) {
     problems.push(`redirect ${JSON.stringify(from)} -> ${JSON.stringify(to)} changes collection from ${fromMatch[1]} to ${toMatch[1]}`);
   }
+  if (fromMatch) {
+    for (const file of slugsIn(fromMatch[1]).get(fromMatch[2]) ?? []) {
+      if (frontmatterValue(file, 'status') === 'published' && publishedDate(file) === from.split('/')[2]) {
+        problems.push(`redirect source ${JSON.stringify(from)} is live in ${file}`);
+      }
+    }
+  }
   if (toMatch) {
-    const file = slugsIn(toMatch[1]).get(toMatch[2]);
+    const file = slugsIn(toMatch[1]).get(toMatch[2])?.[0];
     if (file === undefined) {
       problems.push(`redirect ${JSON.stringify(from)} -> ${JSON.stringify(to)}: target slug ${toMatch[2]} has no .md or .mdx file in ${join(contentDir, toMatch[1])}`);
     } else {

@@ -72,3 +72,58 @@ test('redirect validation reports independent problems and handles file errors',
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('redirect sources reject every live file in their own collection only', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'redirect-source-check-'));
+  try {
+    const content = join(dir, 'content');
+    const article = (collection, name, ...lines) => {
+      const path = join(content, collection, name);
+      writeFileSync(path, `---\n${lines.join('\n')}\n---\nBody\n`);
+      return path;
+    };
+    for (const collection of ['notes', 'announcements']) {
+      mkdirSync(join(content, collection), { recursive: true });
+      article(collection, 'target.md', 'status: published', 'publishedAt: 2026-02-01');
+    }
+    const file = join(dir, 'redirects.json');
+    const check = (collection, slug, status) => {
+      const source = `/${collection}/2026-01-01/${slug}/`;
+      writeFileSync(file, JSON.stringify({ [source]: `/${collection}/2026-02-01/target/` }));
+      const result = spawnSync(process.execPath, ['scripts/check-redirects.mjs', file, content], { encoding: 'utf8' });
+      assert.equal(result.status, status, result.stderr || result.stdout);
+      assert.equal(result.stderr, '');
+      if (status === 0) assert.equal(result.stdout, '');
+      else for (const line of result.stdout.trimEnd().split('\n')) assert.ok(line.includes(source), line);
+      return result.stdout.trimEnd().split('\n');
+    };
+
+    for (const collection of ['notes', 'announcements']) {
+      const md = article(collection, 'live.md', 'status: published', 'publishedAt: 2026-01-01');
+      const mdx = article(collection, 'live.mdx', "status: 'published' # comment", 'publishedAt: "2026-01-01T09:30:00Z" # comment');
+      const lines = check(collection, 'live', 1);
+      assert.equal(lines.length, 2);
+      assert.ok(lines[0].includes(md), lines[0]);
+      assert.ok(lines[1].includes(mdx), lines[1]);
+      article(collection, 'quoted.md', 'status: "published"', "publishedAt: '2026-01-01' # comment");
+      const quoted = check(collection, 'quoted', 1);
+      assert.equal(quoted.length, 1);
+      assert.ok(quoted[0].includes(join(content, collection, 'quoted.md')));
+
+      article(collection, 'draft.md', 'status: draft', 'publishedAt: 2026-01-01');
+      article(collection, 'moved.md', 'status: published', 'publishedAt: 2026-03-05');
+      article(collection, 'no-status.md', 'publishedAt: 2026-01-01');
+      article(collection, 'undated.md', 'status: published');
+      article(collection, 'empty.md', 'status: published', 'publishedAt:');
+      for (const slug of ['gone', 'draft', 'moved', 'no-status', 'undated', 'empty']) {
+        check(collection, slug, 0);
+      }
+    }
+    article('notes', 'shared.md', 'status: published', 'publishedAt: 2026-01-01');
+    check('announcements', 'shared', 0);
+    article('announcements', 'other.md', 'status: published', 'publishedAt: 2026-01-01');
+    check('notes', 'other', 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
