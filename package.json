@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/check-redirects.mjs && node scripts/check-providers.mjs && node scripts/check-agent-site.mjs && node scripts/check-images.mjs && node scripts/check-tweets.mjs && node scripts/check-mdx-imports.mjs && node scripts/check-internal-links.mjs && node scripts/check-social-titles.mjs && node scripts/check-content.mjs && astro build && python3 scripts/build-agent-content.py",
+    "build": "node scripts/run-checks.mjs && astro build && python3 scripts/build-agent-content.py",
     "build:preview": "KOGEN_INCLUDE_DRAFTS=true astro build",
     "preview": "astro preview"
   },

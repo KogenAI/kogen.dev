@@ -1,0 +1,33 @@
+# Run every pre-build check and report all failures
+
+Slug: report-all-build-check-failures
+Model: not applicable — a stateless command-line runner that starts independent check scripts and reports their results
+Acceptance:
+- .kogen/intents/report-all-build-check-failures/acceptance.feature
+- features/steps/report-all-build-check-failures__site.js
+
+The `build` script in `package.json` chains nine check scripts from `scripts/` with `&&`, so the first failing check hides the problems of the later ones. Add `scripts/run-checks.mjs`, which starts the nine check scripts as separate Node child processes at the same time, waits for every one of them, prints each failing script's name followed by its output, and exits 1 if any failed and 0 if all passed. Change the `build` script so that it calls this runner once, in place of the nine chained commands, and still continues with `astro build` and then `python3 scripts/build-agent-content.py`. The nine check scripts stay unchanged. Add `scripts/run-checks.test.mjs` as the test of the runner.
+
+## Decisions
+- The runner `scripts/run-checks.mjs` starts all nine scripts (`check-redirects`, `check-providers`, `check-agent-site`, `check-images`, `check-tweets`, `check-mdx-imports`, `check-internal-links`, `check-social-titles`, `check-content`, each `scripts/<name>.mjs`) as separate Node child processes at the same time, waits for every one to finish, and never stops at the first failure. (constraint: all nine run at the same time) (constraint: the runner waits for every one) (evidence: package.json; scripts/check-content.mjs; scripts/check-redirects.mjs) (source: request)
+- The runner prints, for each failing script (non-zero exit status), its name `scripts/<name>.mjs` followed by that script's output (standard output and error), exits 1 if any script failed and 0 if all passed, and prints no failure report for passing scripts. (decision: D2, round 1) (constraint: exit code 1 if any failed, 0 if all passed) (evidence: package.json) (source: request)
+- The runner locates each check script next to itself and starts it with the caller's working directory unchanged and no arguments, so every check keeps using its own default paths, as in the current chain. (decision: D3, round 1) (evidence: scripts/check-content.mjs; scripts/check-providers.mjs; scripts/check-images.mjs) (assumption: printing the name as `scripts/<name>.mjs` satisfies "name followed by its output") (source: request)
+- The `build` script becomes `node scripts/run-checks.mjs && astro build && python3 scripts/build-agent-content.py`: the runner once before `astro build`, none of the nine scripts named directly, the Python agent-content step last, so a failing check still stops the build before `astro build`. Other scripts in `package.json` are unchanged. (decision: D4, round 1) (constraint: the nine check scripts are left unchanged) (evidence: package.json) (source: request)
+- `scripts/run-checks.test.mjs` runs under `node --test` like the other `scripts/*.test.mjs` files, running the runner against a temporary directory that holds a copy of the runner and stand-in check scripts, covering a failing first and last script reported with their output, exit code 1, and exit code 0 with no output when all pass. (decision: D5, round 1) (evidence: scripts/check-redirects.test.mjs; scripts/check-mdx-imports.test.mjs) (source: request)
+- Acceptance runs the runner as a child process in a temporary copy of the site (the scripts, `package.json`, `agent-site.json`, redirects table, `src/data`, `src/content`, and a link to `public`), where the real tree passes every check; it breaks the redirect table and adds a note with an invalid `updatedAt` for the failing cases, uses stand-in check scripts that wait until all nine have started to observe the simultaneous start, and runs the build script with stand-ins for `astro` and `python3` to observe that a failing check stops the build before `astro build`. (decision: D6, round 1) (evidence: scripts/check-content.mjs; scripts/check-redirects.mjs; features/steps/fail-fast-mdx-imports__site.js) (assumption: the message texts "no-such-note" and "not-a-date" come from the existing check scripts and stay as they are) (source: request)
+- Runner scripts/run-checks.mjs spawns all nine check scripts as concurrent Node child processes, waits for all, prints each failing script's name (scripts/<name>.mjs) then its output, exits 1 if any failed else 0; build script becomes `node scripts/run-checks.mjs && astro build && python3 scripts/build-agent-content.py`. (decision: D1, round 1) (constraint: all nine run at the same time) (constraint: never stop at first failure) (constraint: nine check scripts unchanged) (constraint: scripts located next to the runner, cwd unchanged, no arguments) (evidence: package.json; scripts/check-content.mjs; scripts/check-redirects.mjs; scripts/check-redirects.test.mjs; features/steps/fail-fast-mdx-imports__site.js) (assumption: Session-run scratch checks (all nine checks exit 0 silently on the unchanged tree; a scratch copy with the correct overlay passed all 8 scenarios and each wrong overlay failed its intended scenario) are not retained evidence. Printing the name as scripts/<name>.mjs is an assumption.) (source: request)
+
+## Source comparison
+- Redirect check and content check both failing: both reported under their script names, exit 1 (request acceptance 1): addressed by the first scenario.
+- Every check passing: exit 0, no failure report, no script skipped (acceptance 2): addressed by the second scenario and by the scenario in which stand-ins prove that all nine are started.
+- Only the last-listed check, `scripts/check-content.mjs`, failing: exit 1 and that script named (acceptance 3): addressed by the third scenario.
+- The build script reads runner, `astro build`, Python step and names no check script (acceptance 4): addressed by the scenario reading `package.json`, and by the scenarios that run the build script with stand-ins.
+- At the same time: addressed by the scenario with stand-ins that wait for each other.
+- A test for the runner: addressed by the scenario that runs `node --test scripts/run-checks.test.mjs`.
+
+## Tests
+- All nine checks run at the same time and every failing one is reported under its script name with exit 1; all passing gives exit 0 and no failure report: `scripts/run-checks.test.mjs` and acceptance scenarios running `node scripts/run-checks.mjs` in a temporary copy of the site (integration)
+- The `build` script calls the runner once before `astro build` and ends with the Python step, so a failing check stops the build: acceptance scenarios that read `package.json` and run its build script with stand-ins (integration)
+
+## Feasibility
+- none
