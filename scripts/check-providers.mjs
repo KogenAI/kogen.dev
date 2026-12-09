@@ -33,6 +33,11 @@ for (const name of repeated(names)) {
 const states = ['configurable', 'connection tested', 'role verified'];
 const evidencePrefix = 'https://app.kogen.studio/workspaces/optimum/projects/kogen/documents/';
 const filled = (value) => typeof value === 'string' && value.trim() !== '';
+const calendarDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 for (const provider of providers) {
   for (const role of ['shape', 'build', 'review']) {
     const entry = provider?.roles?.[role];
@@ -51,6 +56,9 @@ for (const provider of providers) {
     if (entry.state === 'connection tested') {
       for (const field of ['model', 'effort', 'date']) {
         if (!filled(entry[field])) problems.push(`${where} is connection tested without ${field}`);
+      }
+      if (filled(entry.date) && !calendarDate(entry.date)) {
+        problems.push(`${where} has a date that is not YYYY-MM-DD: ${entry.date}`);
       }
     }
   }
