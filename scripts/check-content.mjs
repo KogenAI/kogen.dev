@@ -42,14 +42,18 @@ for (const collection of ['notes', 'announcements']) {
 
   for (const name of files) {
     const path = join(dir, name);
+    const fields = frontmatter(readFileSync(path, 'utf8'));
+    const updated = fields.updatedAt ? new Date(fields.updatedAt) : undefined;
     if (dirname(name) !== '.') {
       problems.push(`${path}: article files must sit directly in the collection folder`);
+      if (updated && Number.isNaN(updated.getTime())) {
+        problems.push(`${path}: updatedAt "${fields.updatedAt}" is not a valid date`);
+      }
       continue;
     }
     const slug = basename(name, extname(name));
     bySlug.set(slug, [...(bySlug.get(slug) ?? []), name]);
 
-    const fields = frontmatter(readFileSync(path, 'utf8'));
     for (const field of ['title', 'summary', 'author']) {
       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);
     }
@@ -66,9 +70,10 @@ for (const collection of ['notes', 'announcements']) {
       problems.push(`${path}: publishedAt "${fields.publishedAt}" is not a valid date`);
     }
 
-    if (published && !Number.isNaN(published.getTime()) && fields.updatedAt) {
-      const updated = new Date(fields.updatedAt);
-      if (!Number.isNaN(updated.getTime()) && updated < published) {
+    if (updated) {
+      if (Number.isNaN(updated.getTime())) {
+        problems.push(`${path}: updatedAt "${fields.updatedAt}" is not a valid date`);
+      } else if (published && !Number.isNaN(published.getTime()) && updated < published) {
         problems.push(`${path}: updatedAt ${fields.updatedAt} precedes publishedAt ${fields.publishedAt}`);
       }
     }

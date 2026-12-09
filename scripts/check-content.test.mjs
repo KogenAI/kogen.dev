@@ -136,3 +136,51 @@ test('nested non-article files are ignored and direct articles remain valid', ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+for (const collection of ['notes', 'announcements']) {
+  for (const [label, dates, expected] of [
+    ['invalid updatedAt on a published entry', 'status: published\npublishedAt: 2026-10-31\nupdatedAt: tomorrow', 'updatedAt "tomorrow" is not a valid date'],
+    ['invalid updatedAt on a draft without publishedAt', 'status: draft\nupdatedAt: "not-a-date"', 'updatedAt "not-a-date" is not a valid date'],
+    ['invalid updatedAt with a comment', 'updatedAt: 2026-13-45 # invalid month', 'updatedAt "2026-13-45" is not a valid date'],
+    ['valid later updatedAt', 'status: published\npublishedAt: 2026-10-31\nupdatedAt: 2026-11-02', undefined],
+    ['equal dates', 'publishedAt: 2026-10-31\nupdatedAt: 2026-10-31', undefined],
+    ['valid updatedAt without publishedAt', 'updatedAt: 2026-11-02', undefined],
+    ['empty updatedAt', 'updatedAt:', undefined],
+    ['quoted empty updatedAt', 'updatedAt: ""', undefined],
+    ['updatedAt preceding publishedAt', 'publishedAt: 2026-10-31\nupdatedAt: 2026-10-30', 'updatedAt 2026-10-30 precedes publishedAt 2026-10-31'],
+    ['invalid publishedAt with valid updatedAt', 'publishedAt: bad-date\nupdatedAt: 2026-10-30', 'publishedAt "bad-date" is not a valid date'],
+    ['invalid publishedAt and updatedAt', 'publishedAt: bad-date\nupdatedAt: tomorrow', 'publishedAt "bad-date" is not a valid date\nPATH: updatedAt "tomorrow" is not a valid date'],
+  ]) {
+    test(`${collection}: ${label}`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+      try {
+        mkdirSync(join(dir, collection));
+        const path = join(dir, collection, 'entry.md');
+        writeFileSync(path, `---\ntitle: Title\nsummary: Summary\nauthor: A\n${dates}\n---\nBody\n`);
+        const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+        assert.equal(result.status, expected === undefined ? 0 : 1);
+        assert.equal(result.stderr, '');
+        assert.equal(result.stdout, expected === undefined ? '' : `${path}: ${expected.replace('PATH', path)}\n`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+for (const collection of ['notes', 'announcements']) {
+  test(`${collection}: nested article with invalid updatedAt reports both problems`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+    try {
+      mkdirSync(join(dir, collection, 'nested'), { recursive: true });
+      const path = join(dir, collection, 'nested', 'entry.md');
+      writeFileSync(path, '---\ntitle: Title\nsummary: Summary\nauthor: A\nupdatedAt: tomorrow\n---\n');
+      const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, `${path}: article files must sit directly in the collection folder\n${path}: updatedAt "tomorrow" is not a valid date\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
