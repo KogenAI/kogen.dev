@@ -23,6 +23,13 @@ for (const name of names) {
 for (const name of providerNames) {
   if (!names.includes(name)) problems.push(`provider ${name} is not a CLI provider name in ${namesPath}`);
 }
+const repeated = (list) => [...new Set(list.filter((name, index) => list.indexOf(name) !== index))];
+for (const name of repeated(providerNames.filter((name) => typeof name === 'string'))) {
+  problems.push(`provider ${name} is listed more than once in ${dataPath}`);
+}
+for (const name of repeated(names)) {
+  problems.push(`CLI provider name ${name} is listed more than once in ${namesPath}`);
+}
 const states = ['configurable', 'connection tested', 'role verified'];
 const evidencePrefix = 'https://app.kogen.studio/workspaces/optimum/projects/kogen/documents/';
 const filled = (value) => typeof value === 'string' && value.trim() !== '';
