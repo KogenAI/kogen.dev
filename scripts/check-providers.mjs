@@ -38,7 +38,32 @@ const calendarDate = (value) => {
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
+const usableHref = (href) => {
+  if (/\s/.test(href)) return false;
+  if (href.startsWith('/')) return !href.startsWith('//');
+  if (!href.startsWith('https://')) return false;
+  try {
+    return new URL(href).hostname !== '';
+  } catch {
+    return false;
+  }
+};
 for (const provider of providers) {
+  const label = `provider ${provider?.name}`;
+  for (const [field, value] of [['account', provider?.account], ['kind', provider?.kind]]) {
+    if (!filled(value)) problems.push(`${label}: ${field} is missing or blank`);
+  }
+  const instructions = provider?.instructions;
+  if (!instructions || typeof instructions !== 'object' || Array.isArray(instructions)) {
+    problems.push(`${label}: instructions is missing`);
+  } else {
+    if (!filled(instructions.label)) problems.push(`${label}: instructions label is missing or blank`);
+    if (!filled(instructions.href)) {
+      problems.push(`${label}: instructions href is missing or blank`);
+    } else if (!usableHref(instructions.href)) {
+      problems.push(`${label}: instructions href is not an absolute https or relative-root URL: ${instructions.href}`);
+    }
+  }
   for (const role of ['shape', 'build', 'review']) {
     const entry = provider?.roles?.[role];
     const where = `provider ${provider?.name}: role ${role}`;
