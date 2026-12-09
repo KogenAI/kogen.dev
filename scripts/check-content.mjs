@@ -46,6 +46,9 @@ for (const collection of ['notes', 'announcements']) {
     bySlug.set(slug, [...(bySlug.get(slug) ?? []), name]);
 
     const fields = frontmatter(readFileSync(path, 'utf8'));
+    for (const field of ['title', 'summary', 'author']) {
+      if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);
+    }
     const status = fields.status ?? 'draft';
     if (status !== 'draft' && status !== 'published') {
       problems.push(`${path}: status "${status}" must be draft or published`);
