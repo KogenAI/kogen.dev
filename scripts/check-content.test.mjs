@@ -184,3 +184,53 @@ for (const collection of ['notes', 'announcements']) {
     }
   });
 }
+
+for (const collection of ['notes', 'announcements']) {
+  for (const field of ['title', 'summary', 'author']) {
+    for (const [kind, value, flagged] of [
+      ['plain colon and space', 'Setup: a first look', true],
+      ['plain colon and space before a comment', 'Setup: a first # note', true],
+      ['double-quoted', '"Setup: a first look"', false],
+      ['single-quoted', "'Setup: a first look'", false],
+      ['block indicator', '|', false],
+      ['block indicator with colon text', '| a: b', false],
+      ['folded indicator', '>', false],
+      ['colon only inside a trailing comment', 'Short text # note: draft', false],
+      ['colon without a following space', 'Setup:first look', false],
+      ['colon at the end', 'Setup:', false],
+    ]) {
+      test(`${collection}: ${field} ${kind} ${flagged ? 'needs quotes' : 'is accepted'}`, () => {
+        const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+        try {
+          mkdirSync(join(dir, collection));
+          const path = join(dir, collection, 'entry.md');
+          const fields = { title: 'Title', summary: 'Summary', author: 'A' };
+          fields[field] = value;
+          const lines = Object.entries(fields).map(([key, text]) => `${key}: ${text}`);
+          writeFileSync(path, `---\n${lines.join('\n')}\nstatus: draft\n---\nBody\n`);
+          const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+          assert.equal(result.status, flagged ? 1 : 0);
+          assert.equal(result.stderr, '');
+          assert.equal(result.stdout, flagged ? `${path}: ${field} is a plain value containing ": " and needs quotes\n` : '');
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+    }
+  }
+
+  test(`${collection}: a plain colon in a subfolder article reports only its location problem`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+    try {
+      mkdirSync(join(dir, collection, 'archive'), { recursive: true });
+      const path = join(dir, collection, 'archive', 'entry.md');
+      writeFileSync(path, '---\ntitle: Setup: a first look\nsummary: Summary\nauthor: A\n---\n');
+      const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, `${path}: article files must sit directly in the collection folder\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

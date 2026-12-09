@@ -22,17 +22,20 @@ function contentFiles(dir) {
 function frontmatter(text) {
   const match = text.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   const fields = {};
-  if (!match) return fields;
+  const plainColon = new Set();
+  if (!match) return { fields, plainColon };
   for (const line of match[1].split(/\r?\n/)) {
     const pair = line.match(/^([A-Za-z_][\w-]*)[ \t]*:(.*)$/);
     if (!pair) continue;
     let value = pair[2].trim();
     if (!/^["']/.test(value)) value = value.split(' #', 1)[0].trimEnd();
     const quoted = value.match(/^(["'])([\s\S]*)\1$/);
+    plainColon.delete(pair[1]);
     if (quoted) value = quoted[2];
+    else if (!/^["'|>]/.test(value) && value.includes(': ')) plainColon.add(pair[1]);
     fields[pair[1]] = value;
   }
-  return fields;
+  return { fields, plainColon };
 }
 
 for (const collection of ['notes', 'announcements']) {
@@ -42,7 +45,7 @@ for (const collection of ['notes', 'announcements']) {
 
   for (const name of files) {
     const path = join(dir, name);
-    const fields = frontmatter(readFileSync(path, 'utf8'));
+    const { fields, plainColon } = frontmatter(readFileSync(path, 'utf8'));
     const updated = fields.updatedAt ? new Date(fields.updatedAt) : undefined;
     if (dirname(name) !== '.') {
       problems.push(`${path}: article files must sit directly in the collection folder`);
@@ -56,6 +59,7 @@ for (const collection of ['notes', 'announcements']) {
 
     for (const field of ['title', 'summary', 'author']) {
       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);
+      else if (plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing ": " and needs quotes`);
     }
     const status = fields.status ?? 'draft';
     if (status !== 'draft' && status !== 'published') {

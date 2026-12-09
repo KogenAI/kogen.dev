@@ -1,0 +1,64 @@
+{
+ "correct": {
+  "files": {
+   "scripts/check-content.mjs": {
+    "patch": "diff --git a/scripts/check-content.mjs b/scripts/check-content.mjs\nindex 3eb561f..a0b22ac 100644\n--- a/scripts/check-content.mjs\n+++ b/scripts/check-content.mjs\n@@ -1,6 +1,7 @@\n // Usage: node scripts/check-content.mjs [content-directory]\n // Mirrors src/content.config.ts: reports invalid article front matter and\n-// nested articles and .md/.mdx files sharing one base name in a collection.\n+// nested articles, plain title/summary/author values containing \": \" that need\n+// quotes, and .md/.mdx files sharing one base name in a collection.\n import { readFileSync, readdirSync } from 'node:fs';\n import { basename, dirname, extname, join, relative } from 'node:path';\n \n@@ -22,17 +23,21 @@ function contentFiles(dir) {\n function frontmatter(text) {\n   const match = text.match(/^\ufeff?---[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n---[ \\t]*(?:\\r?\\n|$)/);\n   const fields = {};\n-  if (!match) return fields;\n+  const plainColon = new Set();\n+  if (!match) return { fields, plainColon };\n   for (const line of match[1].split(/\\r?\\n/)) {\n     const pair = line.match(/^([A-Za-z_][\\w-]*)[ \\t]*:(.*)$/);\n     if (!pair) continue;\n     let value = pair[2].trim();\n     if (!/^[\"']/.test(value)) value = value.split(' #', 1)[0].trimEnd();\n+    const plain = !/^[\"'|>]/.test(value);\n     const quoted = value.match(/^([\"'])([\\s\\S]*)\\1$/);\n     if (quoted) value = quoted[2];\n     fields[pair[1]] = value;\n+    if (plain && value.includes(': ')) plainColon.add(pair[1]);\n+    else plainColon.delete(pair[1]);\n   }\n-  return fields;\n+  return { fields, plainColon };\n }\n \n for (const collection of ['notes', 'announcements']) {\n@@ -42,7 +47,7 @@ for (const collection of ['notes', 'announcements']) {\n \n   for (const name of files) {\n     const path = join(dir, name);\n-    const fields = frontmatter(readFileSync(path, 'utf8'));\n+    const { fields, plainColon } = frontmatter(readFileSync(path, 'utf8'));\n     const updated = fields.updatedAt ? new Date(fields.updatedAt) : undefined;\n     if (dirname(name) !== '.') {\n       problems.push(`${path}: article files must sit directly in the collection folder`);\n@@ -56,6 +61,7 @@ for (const collection of ['notes', 'announcements']) {\n \n     for (const field of ['title', 'summary', 'author']) {\n       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);\n+      if (plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing \": \" and needs quotes`);\n     }\n     const status = fields.status ?? 'draft';\n     if (status !== 'draft' && status !== 'published') {\n"
+   },
+   "scripts/check-content.test.mjs": {
+    "patch": "diff --git a/scripts/check-content.test.mjs b/scripts/check-content.test.mjs\nindex b96dda7..cda3dd8 100644\n--- a/scripts/check-content.test.mjs\n+++ b/scripts/check-content.test.mjs\n@@ -184,3 +184,50 @@ for (const collection of ['notes', 'announcements']) {\n     }\n   });\n }\n+\n+for (const collection of ['notes', 'announcements']) {\n+  for (const field of ['title', 'summary', 'author']) {\n+    for (const [kind, value, flagged] of [\n+      ['an unquoted plain value with a colon and a space', 'Setup: a first look', true],\n+      ['an unquoted value with a colon only inside a trailing comment', 'Short text # note: draft', false],\n+      ['an unquoted value with a colon not followed by a space', 'Setup:first', false],\n+      ['a double-quoted value with a colon and a space', '\"Setup: a first look\"', false],\n+      ['a single-quoted value with a colon and a space', \"'Setup: a first look'\", false],\n+      ['a literal block indicator', '|', false],\n+      ['a folded block indicator', '>', false],\n+    ]) {\n+      test(`${collection}: ${field} as ${kind} ${flagged ? 'needs quotes' : 'is accepted'}`, () => {\n+        const dir = mkdtempSync(join(tmpdir(), 'check-content-'));\n+        try {\n+          mkdirSync(join(dir, collection));\n+          const path = join(dir, collection, 'entry.md');\n+          const fields = { title: 'Title', summary: 'Summary', author: 'A' };\n+          fields[field] = value;\n+          const lines = Object.entries(fields).map(([key, text]) => `${key}: ${text}`);\n+          writeFileSync(path, `---\\n${lines.join('\\n')}\\n---\\n`);\n+          const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });\n+          assert.equal(result.status, flagged ? 1 : 0);\n+          assert.equal(result.stderr, '');\n+          assert.equal(result.stdout, flagged ? `${path}: ${field} is a plain value containing \": \" and needs quotes\\n` : '');\n+        } finally {\n+          rmSync(dir, { recursive: true, force: true });\n+        }\n+      });\n+    }\n+  }\n+}\n+\n+test('a plain colon in an article in a subfolder reports only its location problem', () => {\n+  const dir = mkdtempSync(join(tmpdir(), 'check-content-'));\n+  try {\n+    mkdirSync(join(dir, 'notes', 'archive'), { recursive: true });\n+    const path = join(dir, 'notes', 'archive', 'entry.md');\n+    writeFileSync(path, '---\\ntitle: Setup: a first look\\nsummary: Summary\\nauthor: A\\n---\\n');\n+    const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });\n+    assert.equal(result.status, 1);\n+    assert.equal(result.stderr, '');\n+    assert.equal(result.stdout, `${path}: article files must sit directly in the collection folder\\n`);\n+  } finally {\n+    rmSync(dir, { recursive: true, force: true });\n+  }\n+});\n"
+   }
+  }
+ },
+ "wrong": [
+  {
+   "name": "flags every colon even in quoted values",
+   "scenario": "A note whose title is double-quoted, as in `title: \"Setup: a first look\"`, is checked",
+   "step": "Then fail-fast-frontmatter-plain-colon: the exit status is 0",
+   "files": {
+    "scripts/check-content.mjs": {
+     "patch": "diff --git a/scripts/check-content.mjs b/scripts/check-content.mjs\nindex a0b22ac..0b849f6 100644\n--- a/scripts/check-content.mjs\n+++ b/scripts/check-content.mjs\n@@ -30,7 +30,7 @@ function frontmatter(text) {\n     if (!pair) continue;\n     let value = pair[2].trim();\n     if (!/^[\"']/.test(value)) value = value.split(' #', 1)[0].trimEnd();\n-    const plain = !/^[\"'|>]/.test(value);\n+    const plain = true;\n     const quoted = value.match(/^([\"'])([\\s\\S]*)\\1$/);\n     if (quoted) value = quoted[2];\n     fields[pair[1]] = value;\n"
+    }
+   }
+  },
+  {
+   "name": "does not strip the trailing comment first",
+   "scenario": "A note whose summary is an unquoted plain value with a colon only inside a trailing comment, as in `summary: Short text # note: draft`, is checked",
+   "step": "Then fail-fast-frontmatter-plain-colon: the exit status is 0",
+   "files": {
+    "scripts/check-content.mjs": {
+     "patch": "diff --git a/scripts/check-content.mjs b/scripts/check-content.mjs\nindex a0b22ac..ae8587b 100644\n--- a/scripts/check-content.mjs\n+++ b/scripts/check-content.mjs\n@@ -29,12 +29,13 @@ function frontmatter(text) {\n     const pair = line.match(/^([A-Za-z_][\\w-]*)[ \\t]*:(.*)$/);\n     if (!pair) continue;\n     let value = pair[2].trim();\n+    const raw = value;\n     if (!/^[\"']/.test(value)) value = value.split(' #', 1)[0].trimEnd();\n     const plain = !/^[\"'|>]/.test(value);\n     const quoted = value.match(/^([\"'])([\\s\\S]*)\\1$/);\n     if (quoted) value = quoted[2];\n     fields[pair[1]] = value;\n-    if (plain && value.includes(': ')) plainColon.add(pair[1]);\n+    if (plain && raw.includes(': ')) plainColon.add(pair[1]);\n     else plainColon.delete(pair[1]);\n   }\n   return { fields, plainColon };\n"
+    }
+   }
+  },
+  {
+   "name": "only inspects the notes collection",
+   "scenario": "An announcement whose author is an unquoted value such as `author: Team: Kogen` is checked",
+   "step": "Then fail-fast-frontmatter-plain-colon: the exit status is 1",
+   "files": {
+    "scripts/check-content.mjs": {
+     "patch": "diff --git a/scripts/check-content.mjs b/scripts/check-content.mjs\nindex a0b22ac..a14d43f 100644\n--- a/scripts/check-content.mjs\n+++ b/scripts/check-content.mjs\n@@ -61,7 +61,7 @@ for (const collection of ['notes', 'announcements']) {\n \n     for (const field of ['title', 'summary', 'author']) {\n       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);\n-      if (plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing \": \" and needs quotes`);\n+      if (collection === 'notes' && plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing \": \" and needs quotes`);\n     }\n     const status = fields.status ?? 'draft';\n     if (status !== 'draft' && status !== 'published') {\n"
+    }
+   }
+  },
+  {
+   "name": "only inspects the title",
+   "scenario": "An announcement whose author is an unquoted value such as `author: Team: Kogen` is checked",
+   "step": "Then fail-fast-frontmatter-plain-colon: the exit status is 1",
+   "files": {
+    "scripts/check-content.mjs": {
+     "patch": "diff --git a/scripts/check-content.mjs b/scripts/check-content.mjs\nindex a0b22ac..08dfc2c 100644\n--- a/scripts/check-content.mjs\n+++ b/scripts/check-content.mjs\n@@ -61,7 +61,7 @@ for (const collection of ['notes', 'announcements']) {\n \n     for (const field of ['title', 'summary', 'author']) {\n       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);\n-      if (plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing \": \" and needs quotes`);\n+      if (field === 'title' && plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing \": \" and needs quotes`);\n     }\n     const status = fields.status ?? 'draft';\n     if (status !== 'draft' && status !== 'published') {\n"
+    }
+   }
+  },
+  {
+   "name": "message does not name the field",
+   "scenario": "A note whose front matter has an unquoted title such as `title: Setup: a first look` is checked",
+   "step": "And fail-fast-frontmatter-plain-colon: the output has a line for \"notes/setup-colon.md\" naming the field \"title\" and saying it needs quotes",
+   "files": {
+    "scripts/check-content.mjs": {
+     "patch": "diff --git a/scripts/check-content.mjs b/scripts/check-content.mjs\nindex a0b22ac..4503a79 100644\n--- a/scripts/check-content.mjs\n+++ b/scripts/check-content.mjs\n@@ -61,7 +61,7 @@ for (const collection of ['notes', 'announcements']) {\n \n     for (const field of ['title', 'summary', 'author']) {\n       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);\n-      if (plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing \": \" and needs quotes`);\n+      if (plainColon.has(field)) problems.push(`${path}: value is a plain value containing \": \" and needs quotes`);\n     }\n     const status = fields.status ?? 'draft';\n     if (status !== 'draft' && status !== 'published') {\n"
+    }
+   }
+  }
+ ]
+}
