@@ -1,17 +1,17 @@
 // Usage: node scripts/check-content.mjs [content-directory]
 // Mirrors src/content.config.ts: reports invalid article front matter and
-// .md/.mdx files sharing one base name in a collection.
+// nested articles and .md/.mdx files sharing one base name in a collection.
 import { readFileSync, readdirSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join, relative } from 'node:path';
 
 const contentDir = process.argv[2] ?? 'src/content';
 const problems = [];
 
 function contentFiles(dir) {
   try {
-    return readdirSync(dir, { withFileTypes: true })
+    return readdirSync(dir, { withFileTypes: true, recursive: true })
       .filter((entry) => entry.isFile() && ['.md', '.mdx'].includes(extname(entry.name)))
-      .map((entry) => entry.name)
+      .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
       .sort();
   } catch (error) {
     if (error.code === 'ENOENT') return [];
@@ -42,6 +42,10 @@ for (const collection of ['notes', 'announcements']) {
 
   for (const name of files) {
     const path = join(dir, name);
+    if (dirname(name) !== '.') {
+      problems.push(`${path}: article files must sit directly in the collection folder`);
+      continue;
+    }
     const slug = basename(name, extname(name));
     bySlug.set(slug, [...(bySlug.get(slug) ?? []), name]);
 

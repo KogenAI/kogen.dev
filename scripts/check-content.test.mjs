@@ -88,3 +88,51 @@ test('complete entries retain the existing quote and comment handling', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+for (const collection of ['notes', 'announcements']) {
+  for (const extension of ['.md', '.mdx']) {
+    test(`${collection}: ${extension} articles in subfolders each report only their location problem`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+      try {
+        const folder = join(dir, collection);
+        mkdirSync(join(folder, 'archive', 'deep'), { recursive: true });
+        const valid = '---\ntitle: Title\nsummary: Summary\nauthor: A\nstatus: draft\n---\nBody\n';
+        writeFileSync(join(folder, `entry${extension}`), valid);
+        const paths = [
+          join(folder, 'archive', `entry${extension}`),
+          join(folder, 'archive', 'deep', `entry${extension}`),
+        ];
+        writeFileSync(paths[0], valid);
+        writeFileSync(paths[1], 'No front matter');
+        const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+        assert.equal(result.status, 1);
+        assert.equal(result.stderr, '');
+        assert.deepEqual(result.stdout.trim().split('\n').sort(), paths.map((path) =>
+          `${path}: article files must sit directly in the collection folder`).sort());
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+test('nested non-article files are ignored and direct articles remain valid', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+  try {
+    for (const collection of ['notes', 'announcements']) {
+      mkdirSync(join(dir, collection, 'media', 'deep'), { recursive: true });
+      writeFileSync(join(dir, collection, 'media', 'cover.png'), 'image');
+      writeFileSync(join(dir, collection, 'media', 'deep', 'readme.txt'), 'text');
+      for (const extension of ['.md', '.mdx']) {
+        writeFileSync(join(dir, collection, `direct${extension.slice(1)}${extension}`),
+          '---\ntitle: Title\nsummary: Summary\nauthor: A\nstatus: draft\n---\n');
+      }
+    }
+    const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
+    assert.equal(result.stdout, '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
