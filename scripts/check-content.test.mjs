@@ -234,3 +234,52 @@ for (const collection of ['notes', 'announcements']) {
     }
   });
 }
+
+for (const collection of ['notes', 'announcements']) {
+  for (const [label, fields, body, expected] of [
+    ['duplicated front matter keys reported once per key',
+      'title: Again\ntitle: Third\nstatus: draft\nstatus: published\npublishedAt: 2026-10-31\ncustom-key: one\ncustom-key: two\nrelease.version: one\nrelease.version: two\n123: one\n123: two', '',
+      ['title is duplicated in the front matter', 'status is duplicated in the front matter', 'custom-key is duplicated in the front matter', 'release.version is duplicated in the front matter', '123 is duplicated in the front matter']],
+    ['duplicated updatedAt with otherwise valid fields',
+      'updatedAt: 2026-11-02\nupdatedAt: 2026-11-03', '',
+      ['updatedAt is duplicated in the front matter']],
+    ['body key-like lines are not duplicated front matter', '',
+      'title: Again\nstatus: published\ntitle: Third', []],
+    ['duplicate and existing problems reported together',
+      'title: \nupdatedAt: yesterday\nupdatedAt: tomorrow\nstatus: published\npublishedAt: bad-date', '',
+      ['title is duplicated in the front matter', 'updatedAt is duplicated in the front matter',
+        'title is required', 'publishedAt "bad-date" is not a valid date', 'updatedAt "tomorrow" is not a valid date']],
+  ]) {
+    test(`${collection}: ${label}`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+      try {
+        mkdirSync(join(dir, collection));
+        const path = join(dir, collection, 'entry.md');
+        writeFileSync(path, `---\ntitle: Title\nsummary: Summary\nauthor: A\n${fields}\n---\n${body}\n`);
+        const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+        assert.equal(result.status, expected.length ? 1 : 0);
+        assert.equal(result.stderr, '');
+        assert.equal(result.stdout, expected.map((problem) => `${path}: ${problem}\n`).join(''));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test(`${collection}: duplicated keys in a subfolder retain only existing problems`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+    try {
+      mkdirSync(join(dir, collection, 'archive'), { recursive: true });
+      const paths = ['entry.md', 'invalid-date.mdx'].map((name) => join(dir, collection, 'archive', name));
+      for (const [index, path] of paths.entries()) {
+        writeFileSync(path, `---\ntitle: Title\ntitle: Again\nsummary: Summary\nauthor: A\nupdatedAt: 2026-11-02\nupdatedAt: ${index ? 'tomorrow' : '2026-11-03'}\n---\n`);
+      }
+      const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, `${paths[0]}: article files must sit directly in the collection folder\n${paths[1]}: article files must sit directly in the collection folder\n${paths[1]}: updatedAt "tomorrow" is not a valid date\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

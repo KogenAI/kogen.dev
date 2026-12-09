@@ -23,8 +23,16 @@ function frontmatter(text) {
   const match = text.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   const fields = {};
   const plainColon = new Set();
-  if (!match) return { fields, plainColon };
+  const seen = new Set();
+  const duplicates = new Set();
+  if (!match) return { fields, plainColon, duplicates };
   for (const line of match[1].split(/\r?\n/)) {
+    const key = line.match(/^([A-Za-z_][\w-]*)[ \t]*:/)?.[1]
+      ?? line.match(/^([^\s#:'"\[\]{}][^:]*?)[ \t]*:(?:[ \t]|$)/)?.[1];
+    if (key) {
+      if (seen.has(key)) duplicates.add(key);
+      seen.add(key);
+    }
     const pair = line.match(/^([A-Za-z_][\w-]*)[ \t]*:(.*)$/);
     if (!pair) continue;
     let value = pair[2].trim();
@@ -35,7 +43,7 @@ function frontmatter(text) {
     else if (!/^["'|>]/.test(value) && value.includes(': ')) plainColon.add(pair[1]);
     fields[pair[1]] = value;
   }
-  return { fields, plainColon };
+  return { fields, plainColon, duplicates };
 }
 
 for (const collection of ['notes', 'announcements']) {
@@ -45,7 +53,7 @@ for (const collection of ['notes', 'announcements']) {
 
   for (const name of files) {
     const path = join(dir, name);
-    const { fields, plainColon } = frontmatter(readFileSync(path, 'utf8'));
+    const { fields, plainColon, duplicates } = frontmatter(readFileSync(path, 'utf8'));
     const updated = fields.updatedAt ? new Date(fields.updatedAt) : undefined;
     if (dirname(name) !== '.') {
       problems.push(`${path}: article files must sit directly in the collection folder`);
@@ -53,6 +61,9 @@ for (const collection of ['notes', 'announcements']) {
         problems.push(`${path}: updatedAt "${fields.updatedAt}" is not a valid date`);
       }
       continue;
+    }
+    for (const key of duplicates) {
+      problems.push(`${path}: ${key} is duplicated in the front matter`);
     }
     const slug = basename(name, extname(name));
     bySlug.set(slug, [...(bySlug.get(slug) ?? []), name]);
