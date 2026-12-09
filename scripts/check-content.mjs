@@ -23,9 +23,10 @@ function frontmatter(text) {
   const match = text.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   const fields = {};
   const plainColon = new Set();
+  const nonString = new Set();
   const seen = new Set();
   const duplicates = new Set();
-  if (!match) return { fields, plainColon, duplicates };
+  if (!match) return { fields, plainColon, nonString, duplicates };
   for (const line of match[1].split(/\r?\n/)) {
     const key = line.match(/^([A-Za-z_][\w-]*)[ \t]*:/)?.[1]
       ?? line.match(/^([^\s#:'"\[\]{}][^:]*?)[ \t]*:(?:[ \t]|$)/)?.[1];
@@ -39,11 +40,19 @@ function frontmatter(text) {
     if (!/^["']/.test(value)) value = value.split(' #', 1)[0].trimEnd();
     const quoted = value.match(/^(["'])([\s\S]*)\1$/);
     plainColon.delete(pair[1]);
+    nonString.delete(pair[1]);
+    if (!/^["'|>]/.test(value) && (
+      /^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE)$/.test(value)
+      || /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(value)
+      || /^(?:0x[0-9a-fA-F]+|0o[0-7]+)$/.test(value)
+      || /^(?:[+-]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/.test(value)
+      || /^[\[{]/.test(value)
+    )) nonString.add(pair[1]);
     if (quoted) value = quoted[2];
     else if (!/^["'|>]/.test(value) && value.includes(': ')) plainColon.add(pair[1]);
     fields[pair[1]] = value;
   }
-  return { fields, plainColon, duplicates };
+  return { fields, plainColon, nonString, duplicates };
 }
 
 for (const collection of ['notes', 'announcements']) {
@@ -53,7 +62,7 @@ for (const collection of ['notes', 'announcements']) {
 
   for (const name of files) {
     const path = join(dir, name);
-    const { fields, plainColon, duplicates } = frontmatter(readFileSync(path, 'utf8'));
+    const { fields, plainColon, nonString, duplicates } = frontmatter(readFileSync(path, 'utf8'));
     const updated = fields.updatedAt ? new Date(fields.updatedAt) : undefined;
     if (dirname(name) !== '.') {
       problems.push(`${path}: article files must sit directly in the collection folder`);
@@ -71,6 +80,7 @@ for (const collection of ['notes', 'announcements']) {
     for (const field of ['title', 'summary', 'author']) {
       if (!fields[field]?.trim()) problems.push(`${path}: ${field} is required`);
       else if (plainColon.has(field)) problems.push(`${path}: ${field} is a plain value containing ": " and needs quotes`);
+      else if (nonString.has(field)) problems.push(`${path}: ${field} is a plain value that YAML does not read as a string and needs quotes`);
     }
     const status = fields.status ?? 'draft';
     if (status !== 'draft' && status !== 'published') {

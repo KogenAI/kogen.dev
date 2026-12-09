@@ -283,3 +283,71 @@ for (const collection of ['notes', 'announcements']) {
     }
   });
 }
+
+for (const collection of ['notes', 'announcements']) {
+  for (const field of ['title', 'summary', 'author']) {
+    for (const flagged of [true, false]) {
+      test(`${collection}: ${field} plain non-strings ${flagged ? 'need quotes' : 'have accepted string look-alikes'}`, () => {
+        const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+        try {
+          mkdirSync(join(dir, collection));
+          const nonStrings = [
+            '~', 'null', 'Null', 'NULL', 'true', 'True', 'TRUE', 'false', 'False', 'FALSE',
+            '2026', '-7', '+7', '1.5', '.5', '1.', '1e3', '-1.5E+3', '+.5e-2',
+            '0xA0f', '0o17', '.inf', '.Inf', '.INF', '-.inf', '+.Inf', '-.INF',
+            '.nan', '.NaN', '.NAN', '[Draft] intro', '{draft}',
+          ];
+          const values = flagged
+            ? nonStrings.flatMap((value) => [value, `${value} # comment: ignored`])
+            : [
+              ...nonStrings.flatMap((value) => [`"${value}"`, `'${value}'`]),
+              'Version 2', '2026 roadmap', 'true story', '1.2.3', '2026-10-31', 'yes', 'no',
+              '|\n  true', '>\n  null', '|-\n  2026', '>+\n  1.5',
+            ];
+          const expected = [];
+          for (const [index, value] of values.entries()) {
+            const path = join(dir, collection, `entry-${String(index).padStart(3, '0')}.md`);
+            const fields = { title: 'Title', summary: 'Summary', author: 'A' };
+            fields[field] = value;
+            writeFileSync(path, `---\n${Object.entries(fields).map(([key, text]) => `${key}: ${text}`).join('\n')}\nstatus: draft\n---\n`);
+            if (flagged) expected.push(`${path}: ${field} is a plain value that YAML does not read as a string and needs quotes\n`);
+          }
+          const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+          assert.equal(result.status, flagged ? 1 : 0);
+          assert.equal(result.stderr, '');
+          assert.equal(result.stdout, expected.join(''));
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+    }
+  }
+
+  test(`${collection}: non-string, required and colon problems all report with existing precedence`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-content-'));
+    try {
+      mkdirSync(join(dir, collection, 'archive'), { recursive: true });
+      const first = join(dir, collection, 'a.md');
+      const second = join(dir, collection, 'b.mdx');
+      const nested = join(dir, collection, 'archive', 'nested.md');
+      writeFileSync(first, '---\ntitle: 2026\nsummary:\nauthor: {name: A}\n---\n');
+      writeFileSync(second, '---\ntitle: [Draft] intro\nsummary: true\nauthor: null\n---\n');
+      writeFileSync(nested, '---\ntitle: 2026\nsummary: true\nauthor: null\n---\n');
+      const result = spawnSync(process.execPath, ['scripts/check-content.mjs', dir], { encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, '');
+      const nonString = 'is a plain value that YAML does not read as a string and needs quotes';
+      assert.equal(result.stdout, [
+        `${first}: title ${nonString}`,
+        `${first}: summary is required`,
+        `${first}: author is a plain value containing ": " and needs quotes`,
+        `${nested}: article files must sit directly in the collection folder`,
+        `${second}: title ${nonString}`,
+        `${second}: summary ${nonString}`,
+        `${second}: author ${nonString}`,
+      ].join('\n') + '\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
