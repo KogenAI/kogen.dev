@@ -23,11 +23,20 @@ def find(node,tag):
     return next((result for child in node.children if (result:=find(child,tag)) is not None),None)
 
 def text(node):return node if isinstance(node,str) else ''.join(text(c) for c in node.children)
-def render(node,origin):
+def render(node,origin,list_marker='- '):
     if isinstance(node,str):return re.sub(r'\s+',' ',node)
     t=node.tag;a=node.attrs
     if t in {'script','style','svg','head','nav','footer','button'} or 'hidden' in a or a.get('aria-hidden')=='true':return ''
     if t=='pre':return '\n\n```\n'+text(node).strip('\n')+'\n```\n\n'
+    if t=='ol':
+        body='';number=0
+        for child in node.children:
+            if isinstance(child,Node) and child.tag=='li':
+                item=render(child,origin,f'{number+1}. ')
+                if item:number+=1
+                body+=item
+            else:body+=render(child,origin)
+        return '\n'+body+'\n'
     body=''.join(render(c,origin) for c in node.children)
     if t=='a' and a.get('href') and body.strip():
         lines=body.strip().splitlines();first=lines[0];heading=re.match(r'^(#{1,6} )',first);prefix=heading.group(0) if heading else ''
@@ -36,8 +45,8 @@ def render(node,origin):
     if t=='img' and a.get('alt'):return '!['+a['alt'].replace(']','\\]')+']('+urljoin(origin,a.get('src',''))+')'
     if re.fullmatch('h[1-6]',t):return '\n\n'+'#'*int(t[1])+' '+re.sub(r'\s+',' ',body).strip()+'\n\n'
     if t in {'p','div','section','article','main','header','dl','blockquote','table','tr'}:return '\n\n'+body.strip()+'\n\n'
-    if t in {'ul','ol'}:return '\n'+body+'\n'
-    if t=='li':return '\n- '+body.strip()+'\n'
+    if t=='ul':return '\n'+body+'\n'
+    if t=='li':return '\n'+list_marker+body.strip()+'\n'
     if t in {'td','th'}:return body.strip()+' | '
     if t=='br':return '\n'
     if t=='hr':return '\n\n---\n\n'
@@ -70,7 +79,13 @@ for page in dist.rglob('*.html'):
     parser=Parser();parser.feed(page.read_text());main=find(parser.root,'main') or find(parser.root,'body')
     if not main:raise ValueError(f'No body in {page}')
     relative=page.relative_to(dist).as_posix();route='/' if relative=='index.html' else '/'+relative.removesuffix('/index.html').removesuffix('.html')
-    md=render(main,urljoin(origin,route+'/') if route != '/' else origin+'/');md=re.sub(r'\]\(([^)\n]+)\)\[',r'](\1)\n[',md);md=re.sub(r'\n[ \t]+','\n',md);md=re.sub(r'\n{3,}','\n\n',md).strip()
+    md=render(main,urljoin(origin,route+'/') if route != '/' else origin+'/');md=re.sub(r'\]\(([^)\n]+)\)\[',r'](\1)\n[',md)
+    lines=[];in_fence=False
+    for line in md.split('\n'):
+        stripped=line.lstrip(' \t')
+        lines.append(line if in_fence else stripped)
+        if re.fullmatch(r'```' if in_fence else r'(?:- |\d+\. )?```',stripped):in_fence=not in_fence
+    md=re.sub(r'\n{3,}','\n\n','\n'.join(lines)).strip()
     if not md.startswith('# '):
         title=find(parser.root,'title');md='# '+(text(title).strip() if title else config['name'])+'\n\n'+md
     md+='\n\n---\n\nCanonical page: '+urljoin(origin,route)+'\n'
