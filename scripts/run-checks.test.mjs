@@ -22,9 +22,9 @@ function fixture(t, failures = []) {
   for (const name of checks) {
     writeFileSync(join(scripts, `${name}.mjs`), `
 import assert from 'node:assert/strict';
-import { writeFileSync, readdirSync } from 'node:fs';
+import { writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
-assert.equal(process.cwd(), ${JSON.stringify(cwd)});
+assert.equal(realpathSync(process.cwd()), realpathSync(${JSON.stringify(cwd)}));
 assert.equal(process.argv.length, 2);
 writeFileSync(${JSON.stringify(`${name}.started`)}, '');
 const deadline = Date.now() + 5000;
